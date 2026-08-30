@@ -6,6 +6,11 @@ cd "$(dirname "$0")/.."
 
 echo "=== Laravel major frissítés ==="
 
+echo ""
+echo "Jelenlegi Laravel verzió:"
+docker compose exec php php artisan --version
+
+echo ""
 read -p "Biztosan Laravel major verziót szeretnél frissíteni? [y/N] " confirm
 
 if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
@@ -13,35 +18,59 @@ if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
     exit 0
 fi
 
-read -p "Cél Laravel major verzió (pl. 14): " version
+echo ""
+read -p "Cél Laravel major verzió (pl. 13): " target_version
 
-if [[ ! "$version" =~ ^[0-9]+$ ]]; then
-    echo "Hibás verziószám."
+if ! [[ "$target_version" =~ ^[0-9]+$ ]]; then
+    echo "Hiba: csak számot adj meg."
     exit 1
 fi
 
 echo ""
-echo "=== Előzetes kompatibilitási ellenőrzés ==="
+echo "=== Biztonsági mentés készítése ==="
 
-docker compose exec php composer require \
-    "laravel/framework:^${version}.0" \
-    -W \
-    --dry-run
+cp backend/composer.json backend/composer.json.backup
+cp backend/composer.lock backend/composer.lock.backup
+
+echo "Mentés elkészült."
 
 echo ""
-read -p "Az ellenőrzés sikeres. Folytatod a tényleges frissítést? [y/N] " confirm
+echo "=== Laravel verzió beállítása ==="
 
-if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-    echo "Laravel major frissítés megszakítva."
-    exit 0
+docker compose exec php composer require \
+    "laravel/framework:^${target_version}.0" \
+    --no-update
+
+echo ""
+echo "=== Laravel dependency-k frissítése ==="
+
+if docker compose exec php composer update -W; then
+
+    echo ""
+    echo "=== Composer frissítés sikeres ==="
+
+else
+
+    echo ""
+    echo "=== HIBA: A Laravel frissítés nem kompatibilis ==="
+    echo "Az eredeti Composer fájlok visszaállítása..."
+
+    mv backend/composer.json.backup backend/composer.json
+    mv backend/composer.lock.backup backend/composer.lock
+
+    echo ""
+    echo "Eredeti verzió visszaállítva."
+
+    exit 1
 fi
 
-echo ""
-echo "=== Laravel frissítése ==="
+rm -f backend/composer.json.backup
+rm -f backend/composer.lock.backup
 
-docker compose exec php composer require \
-    "laravel/framework:^${version}.0" \
-    -W
+echo ""
+echo "=== Laravel verzió ellenőrzése ==="
+
+docker compose exec php php artisan --version
 
 echo ""
 echo "=== Cache törlése ==="
@@ -54,9 +83,6 @@ echo "=== Migrációk ==="
 docker compose exec php php artisan migrate --force
 
 echo ""
-echo "=== Új Laravel verzió ==="
-
-docker compose exec php php artisan --version
-
-echo ""
 echo "=== Laravel major frissítés kész ==="
+
+docker compose ps
